@@ -4,7 +4,7 @@ import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { fetchIpoSnapshot, fetchRecentOfs } from "@/lib/ipo.functions";
 import { GmpChart } from "@/components/ipo/GmpChart";
-import { IpoTable, ratioFor } from "@/components/ipo/IpoTable";
+import { IpoTable } from "@/components/ipo/IpoTable";
 import { IpoGanttChart } from "@/components/ipo/IpoGanttChart";
 import { cn } from "@/lib/utils";
 
@@ -58,7 +58,11 @@ type Filter = "all" | "mainboard" | "sme";
 
 function Dashboard() {
   const { data, refetch, isFetching } = useSuspenseQuery(ipoQuery);
-  const { data: recentOfs, refetch: refetchOfs, isFetching: isFetchingOfs } = useSuspenseQuery(ofsQuery);
+  const {
+    data: recentOfs,
+    refetch: refetchOfs,
+    isFetching: isFetchingOfs,
+  } = useSuspenseQuery(ofsQuery);
   const [filter, setFilter] = useState<Filter>("all");
   const [nowIst, setNowIst] = useState<Date | null>(null);
 
@@ -76,15 +80,21 @@ function Dashboard() {
 
   const stats = useMemo(() => {
     const open = data.rows.filter(
-      (row) => nowIst && row.open && row.close && row.open <= nowIst.toISOString().slice(0, 10) && row.close >= nowIst.toISOString().slice(0, 10),
+      (row) =>
+        nowIst &&
+        row.open &&
+        row.close &&
+        row.open <= nowIst.toISOString().slice(0, 10) &&
+        row.close >= nowIst.toISOString().slice(0, 10),
     ).length;
-    const signals = data.rows.filter((row) => ratioFor(row, nowIst) !== null).length;
     return [
       { label: "Tracked issues", value: String(data.rows.length) },
-      { label: "Mainboard", value: String(data.rows.filter((r) => r.board === "mainboard").length) },
+      {
+        label: "Mainboard",
+        value: String(data.rows.filter((r) => r.board === "mainboard").length),
+      },
       { label: "SME", value: String(data.rows.filter((r) => r.board === "sme").length) },
       { label: "Open today", value: String(open) },
-      { label: "Closing-day signals", value: String(signals) },
     ];
   }, [data.rows, nowIst]);
 
@@ -109,7 +119,10 @@ function Dashboard() {
             }}
             className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-medium transition-colors hover:bg-surface-muted"
           >
-            <RefreshCw className={cn("h-4 w-4", (isFetching || isFetchingOfs) && "animate-spin")} aria-hidden />
+            <RefreshCw
+              className={cn("h-4 w-4", (isFetching || isFetchingOfs) && "animate-spin")}
+              aria-hidden
+            />
             Refresh
           </button>
         </header>
@@ -124,7 +137,16 @@ function Dashboard() {
           {recentOfs && (
             <div className="rounded-2xl border border-border bg-surface px-4 py-3 bg-gradient-to-br from-indigo-500/10 to-transparent">
               <dt className="text-xs text-indigo-500 font-medium">Recent OFS</dt>
-              <dd className="mt-1 text-sm font-semibold truncate" title={recentOfs}>{recentOfs}</dd>
+              <dd className="mt-1 text-sm font-semibold truncate" title={recentOfs}>
+                <a
+                  href="https://www.chittorgarh.com/report/offer-for-sale-in-india/157/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-indigo-600 hover:underline"
+                >
+                  {recentOfs}
+                </a>
+              </dd>
             </div>
           )}
         </dl>
@@ -148,7 +170,8 @@ function Dashboard() {
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            Updated {new Date(data.fetchedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST
+            Updated {new Date(data.fetchedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}{" "}
+            IST
           </p>
         </div>
 
@@ -157,8 +180,7 @@ function Dashboard() {
         </div>
 
         <p className="mt-3 text-xs text-muted-foreground">
-          Weakest subscription = lowest of Retail, SHNI (sNII) and BHNI (bNII). GMP / Sub. is shown
-          only on an issue&apos;s closing day.
+          Weakest subscription = lowest of Retail, SHNI (sNII) and BHNI (bNII).
         </p>
 
         <div className="mt-8 grid gap-4 lg:grid-cols-2">

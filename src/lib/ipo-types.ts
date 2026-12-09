@@ -28,7 +28,17 @@ export type IpoRow = {
   weakestSubscription: number | null;
   totalSubscription: number | null;
   subscriptions: Record<string, number>;
+  sharesRequired: SharesRequired | null;
   gmpHistory: GmpPoint[];
+};
+
+export type SharesRequiredEntry = { shares: number; amount: number };
+export type SharesRequired = {
+  price: number;
+  lotSize: number;
+  retail: SharesRequiredEntry;
+  shni: SharesRequiredEntry;
+  bhni: SharesRequiredEntry;
 };
 
 export type IpoSnapshot = {

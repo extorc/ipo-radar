@@ -1,4 +1,4 @@
-import type { Board, GmpPoint, IpoRow, IpoSnapshot } from "./ipo-types";
+import type { Board, GmpPoint, IpoRow, IpoSnapshot, SharesRequired } from "./ipo-types";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -115,17 +115,30 @@ type Detail = {
   sizeCr: number | null;
   lotSize: number | null;
   gmpUrl: string | null;
+  sharesRequired: SharesRequired | null;
 };
 
 function parseDetail(html: string): Detail {
   const text = toText(html);
   const pick = (label: string) => {
-    const re = new RegExp(`${label}\\s+((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\\s*[A-Za-z]{3}\\s+\\d{1,2},\\s*\\d{4})`);
+    const re = new RegExp(
+      `${label}\\s+((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\\s*[A-Za-z]{3}\\s+\\d{1,2},\\s*\\d{4})`,
+    );
     return parseLongDate(re.exec(text)?.[1]);
   };
   const lotMatch = /Lot Size\s+([\d,]+)\s*Shares/i.exec(text);
+  const priceBandMatch = /Price Band\s+(?:₹\s*)?([\d,]+)\s*(?:-|to)\s*(?:₹\s*)?([\d,]+)/i.exec(
+    text,
+  );
   const sizeMatch = /Total Issue Size[\s\S]{0,160}?₹\s*([\d,.]+)\s*Cr/.exec(text);
   const gmpMatch = /https:\/\/www\.investorgain\.com\/chr-gmp\/[a-z0-9-]+\/\d+/.exec(html);
+  const price = priceBandMatch ? Number(priceBandMatch[2]!.replace(/,/g, "")) : null;
+  const applicationLotSize = price ? Math.floor(15_000 / price) : 0;
+  const sharesForAmount = (minimumAmount: number) => {
+    const lots = Math.max(1, Math.ceil(minimumAmount / (applicationLotSize * (price ?? 1))));
+    const shares = lots * applicationLotSize;
+    return { shares, amount: shares * (price ?? 0) };
+  };
   return {
     open: pick("IPO\\s+Open"),
     close: pick("IPO\\s+Close"),
@@ -133,6 +146,16 @@ function parseDetail(html: string): Detail {
     sizeCr: sizeMatch ? Number(sizeMatch[1]!.replace(/,/g, "")) : null,
     lotSize: lotMatch ? Number(lotMatch[1]!.replace(/,/g, "")) : null,
     gmpUrl: gmpMatch ? `${gmpMatch[0]}/` : null,
+    sharesRequired:
+      price && applicationLotSize > 0
+        ? {
+            price,
+            lotSize: applicationLotSize,
+            retail: { shares: applicationLotSize, amount: applicationLotSize * price },
+            shni: sharesForAmount(200_000),
+            bhni: sharesForAmount(1_000_000),
+          }
+        : null,
   };
 }
 
@@ -167,7 +190,8 @@ function parseSubscription(html: string): SubResult {
   if (retail) candidates.push({ label: "Retail", value: retail.value, display: retail.value });
   if (shni) candidates.push({ label: "SHNI", value: shni.value, display: shni.value });
   if (bhni) candidates.push({ label: "BHNI", value: bhni.value / 5, display: bhni.value });
-  if (!shni && !bhni && nii) candidates.push({ label: "NII", value: nii.value, display: nii.value });
+  if (!shni && !bhni && nii)
+    candidates.push({ label: "NII", value: nii.value, display: nii.value });
 
   let weakest: { label: string; value: number; display: number } | null = null;
   for (const c of candidates) if (!weakest || c.value < weakest.value) weakest = c;
@@ -188,7 +212,8 @@ function parseSubscription(html: string): SubResult {
 
 function parseGmp(html: string): { history: GmpPoint[]; gmpPercent: number | null } {
   const seen = new Map<string, number>();
-  const re = /gmp_date\\?"\s*:\s*\\?"(\d{2})-(\d{2})-(\d{4})[\s\S]{0,40}?gmp\\?"\s*:\s*\\?"(-?[\d.]+)/g;
+  const re =
+    /gmp_date\\?"\s*:\s*\\?"(\d{2})-(\d{2})-(\d{4})[\s\S]{0,40}?gmp\\?"\s*:\s*\\?"(-?[\d.]+)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
     const date = `${m[3]}-${m[2]}-${m[1]}`;
@@ -202,7 +227,11 @@ function parseGmp(html: string): { history: GmpPoint[]; gmpPercent: number | nul
   return { history, gmpPercent: pctMatch ? Number(pctMatch[1]) : null };
 }
 
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let cursor = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -234,12 +263,16 @@ async function buildRow(
   // keep only upcoming / open issues (exclude closed-but-not-yet-listed)
   if (!reference || daysBetween(reference, today) < 0) return null;
 
-
   const subscriptionUrl = `${BASE}/ipo_subscription/${candidate.slug}/${candidate.id}/`;
   const [sub, gmp] = await Promise.all([
     get(`https://www.chittorgarh.net/documents/subscription/${candidate.id}/subscriptions.html`)
       .then(parseSubscription)
-      .catch(() => ({ weakestCategory: null, weakestSubscription: null, totalSubscription: null, subscriptions: {} })),
+      .catch(() => ({
+        weakestCategory: null,
+        weakestSubscription: null,
+        totalSubscription: null,
+        subscriptions: {},
+      })),
     detail.gmpUrl
       ? get(detail.gmpUrl)
           .then(parseGmp)
@@ -267,6 +300,7 @@ async function buildRow(
     weakestSubscription: sub.weakestSubscription,
     totalSubscription: sub.totalSubscription,
     subscriptions: sub.subscriptions,
+    sharesRequired: board === "mainboard" ? detail.sharesRequired : null,
     gmpHistory: gmp.history,
   };
 }
@@ -297,7 +331,9 @@ export async function getIpoSnapshot(): Promise<IpoSnapshot> {
     candidates.map((candidate) => ({ board, candidate })),
   );
 
-  const rows = (await mapLimit(jobs, 8, ({ board, candidate }) => buildRow(candidate, board, today, errors)))
+  const rows = (
+    await mapLimit(jobs, 8, ({ board, candidate }) => buildRow(candidate, board, today, errors))
+  )
     .filter((row): row is IpoRow => row !== null)
     .sort((a, b) => (a.close ?? "9999").localeCompare(b.close ?? "9999"));
 

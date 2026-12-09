@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown, ExternalLink } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, ExternalLink, MousePointer2 } from "lucide-react";
 import type { IpoRow } from "@/lib/ipo-types";
 import { cn } from "@/lib/utils";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
@@ -12,7 +12,7 @@ type SortKey =
   | "sizeCr"
   | "gmpPercent"
   | "weakestSubscription"
-  | "ratio";
+  | "sharesRequired";
 
 type Props = {
   rows: IpoRow[];
@@ -28,7 +28,7 @@ const COLUMNS: Array<{ key: SortKey; label: string; align?: "right" }> = [
   { key: "sizeCr", label: "Size (₹ Cr)", align: "right" },
   { key: "gmpPercent", label: "GMP (%)", align: "right" },
   { key: "weakestSubscription", label: "Weakest sub.", align: "right" },
-  { key: "ratio", label: "GMP / Sub. (₹)", align: "right" },
+  { key: "sharesRequired", label: "Shares required", align: "right" },
 ];
 
 function fmtDate(value: string | null) {
@@ -56,8 +56,9 @@ function fmtNum(value: number | null, digits = 2) {
   return value === null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 }
 
-/** lots per application used for the GMP/Sub calc, by weakest category */
-const LOTS: Record<string, number> = { Retail: 1, SHNI: 14, BHNI: 14 * 5, NII: 14 };
+function fmtAmount(value: number) {
+  return `₹${value.toLocaleString("en-IN")}`;
+}
 
 export const CATEGORY_STYLES: Record<string, string> = {
   Retail: "bg-cat-retail text-cat-retail-foreground",
@@ -66,22 +67,11 @@ export const CATEGORY_STYLES: Record<string, string> = {
   NII: "bg-cat-nii text-cat-nii-foreground",
 };
 
-export function ratioFor(row: IpoRow, nowIst: Date | null): number | null {
-  if (!nowIst || !row.close || row.gmp === null || !row.weakestSubscription) return null;
-  if (!row.lotSize || !row.weakestCategory) return null;
-  const lots = LOTS[row.weakestCategory];
-  if (!lots) return null;
-  const todayIst = nowIst.toISOString().slice(0, 10);
-  if (row.close !== todayIst) return null;
-  return (row.gmp * row.lotSize * lots) / row.weakestSubscription;
-}
-
 export function IpoTable({ rows, nowIst }: Props) {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "close", dir: 1 });
 
   const sorted = useMemo(() => {
     const value = (row: IpoRow): string | number | null => {
-      if (sort.key === "ratio") return ratioFor(row, nowIst);
       return row[sort.key] as string | number | null;
     };
     return [...rows].sort((a, b) => {
@@ -133,7 +123,6 @@ export function IpoTable({ rows, nowIst }: Props) {
         </thead>
         <tbody>
           {sorted.map((row) => {
-            const ratio = ratioFor(row, nowIst);
             const isOpen =
               nowIst &&
               row.open &&
@@ -175,7 +164,10 @@ export function IpoTable({ rows, nowIst }: Props) {
                         {row.name}
                       </a>
                     </div>
-                    <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground ml-1" aria-hidden />
+                    <ExternalLink
+                      className="h-3 w-3 shrink-0 text-muted-foreground ml-1"
+                      aria-hidden
+                    />
                   </div>
                 </td>
                 <td className="num px-4 py-3 text-muted-foreground">{fmtDate(row.open)}</td>
@@ -256,11 +248,51 @@ export function IpoTable({ rows, nowIst }: Props) {
                     </a>
                   )}
                 </td>
-                <td className="num px-4 py-3 text-right font-medium">
-                  {ratio === null ? (
-                    <span className="text-muted-foreground">—</span>
+                <td className="px-4 py-3 text-right">
+                  {row.sharesRequired ? (
+                    <HoverCard openDelay={200} closeDelay={100}>
+                      <HoverCardTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Hover to view shares required"
+                          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          <MousePointer2 className="h-3.5 w-3.5" aria-hidden />
+                          <span>Hover</span>
+                        </button>
+                      </HoverCardTrigger>
+                      <HoverCardContent className="w-64 px-3 py-2.5 text-left shadow-xl">
+                        <p className="mb-2 text-xs font-semibold">Shares required</p>
+                        <div className="flex flex-col gap-2">
+                          {[
+                            ["Retail", row.sharesRequired.retail],
+                            ["sHNI", row.sharesRequired.shni],
+                            ["bHNI", row.sharesRequired.bhni],
+                          ].map(([label, entry]) => (
+                            <div
+                              key={label as string}
+                              className="flex items-center justify-between gap-3 text-xs"
+                            >
+                              <span className="font-medium text-muted-foreground">
+                                {label as string}
+                              </span>
+                              <span className="text-right font-semibold">
+                                {(
+                                  entry as { shares: number; amount: number }
+                                ).shares.toLocaleString("en-IN")}{" "}
+                                shares{" "}
+                                <span className="font-normal text-muted-foreground">
+                                  ({fmtAmount((entry as { shares: number; amount: number }).amount)}
+                                  )
+                                </span>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </HoverCardContent>
+                    </HoverCard>
                   ) : (
-                    `₹${Math.round(ratio).toLocaleString("en-IN")}`
+                    <span className="text-muted-foreground">—</span>
                   )}
                 </td>
               </tr>
